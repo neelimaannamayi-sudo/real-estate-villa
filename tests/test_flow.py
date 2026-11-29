@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app import agent, db, followup, main  # noqa: E402
 
-client = TestClient(main.app)
+client = TestClient(main.server)
 client.__enter__()
 
 

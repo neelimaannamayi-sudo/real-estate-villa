@@ -36,7 +36,7 @@ Built-in guardrails:
    - Register your business, sender IDs and SMS/WhatsApp templates on **DLT** (Jio/Airtel/Vi portal). Required in India.
 4. **Run it**:
    ```bash
-   uvicorn app.main:app --host 0.0.0.0 --port 8000
+   uvicorn app.main:server --host 0.0.0.0 --port 8000
    ```
    For testing, expose it with `ngrok http 8000` and set `PUBLIC_BASE_URL` to the ngrok URL. For production, deploy to Render, Railway or any VPS.
 5. **Connect lead sources** (all point at your `PUBLIC_BASE_URL`):
@@ -48,8 +48,9 @@ Built-in guardrails:
    | 99acres / MagicBricks / Housing.com | Export leads CSV from your listing dashboard, upload on the CRM page | `/leads/portal-csv` |
    | WhatsApp/SMS replies | Twilio number > Messaging webhook | `/messages/inbound` |
 6. **Point your customer care number at the agent** (see the next section).
-7. **Open the CRM** at `PUBLIC_BASE_URL/` (any username, password = `ADMIN_PASSWORD`). Click a lead, then "Call now with AI agent" to test.
-8. Keep `DRY_RUN=true` until you've tested with your own number, then set it to `false`.
+7. **Hosting at shreedash.com/villa-agent:** deploy this repo on Render with `render.yaml` (Starter plan with a 1 GB disk, about $7.25 a month), then set `VILLA_AGENT_URL` on the shreedash.com app. The website forwards `/villa-agent` here.
+8. **Open the CRM** at `PUBLIC_BASE_URL/` (any username, password = `ADMIN_PASSWORD`). Click a lead, then "Call now with AI agent" to test.
+9. Keep `DRY_RUN=true` until you've tested with your own number, then set it to `false`.
 
 ## Customer care number setup
 

@@ -3,7 +3,7 @@
 <style>body{font-family:system-ui;max-width:460px;margin:32px auto;padding:0 16px}input,select,button{width:100%;padding:10px;margin:6px 0;box-sizing:border-box}
 label.c{display:flex;gap:8px;font-size:13px}label.c input{width:auto}</style></head><body>
 <h2>{{PROJECT}}</h2><p>Premium villas at {{LOCATION}}</p>
-<form method="post" action="/leads/website">
+<form method="post" action="{{BASE}}/leads/website">
   <input name="name" placeholder="Full name" required>
   <input name="phone" placeholder="Mobile number" pattern="[0-9+ ]{10,14}" required>
   <input name="email" type="email" placeholder="Email (optional)">

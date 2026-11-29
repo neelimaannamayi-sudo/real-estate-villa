@@ -25,6 +25,8 @@ def env(key: str, default: str = "") -> str:
 
 DRY_RUN = env("DRY_RUN", "true").lower() == "true"
 DB_PATH = env("DB_PATH", str(ROOT / "leads.db"))
+# Serve the app under a sub-path, e.g. "/villa-agent" for shreedash.com/villa-agent
+BASE_PATH = "/" + env("BASE_PATH", "").strip("/") if env("BASE_PATH", "").strip("/") else ""
 PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", "http://localhost:8000").rstrip("/")
 CLAUDE_MODEL = env("CLAUDE_MODEL", "claude-opus-5-5")
 CALL_WINDOW_START = int(env("CALL_WINDOW_START", "10"))

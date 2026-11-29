@@ -1,4 +1,5 @@
 import json
+from contextlib import asynccontextmanager
 import secrets
 from xml.sax.saxutils import escape
 from datetime import datetime
@@ -11,11 +12,11 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from . import agent, compliance, db, followup, intake, settings, telephony
 
 app = FastAPI(title="Villa Lead Agent")
+B = settings.BASE_PATH  # prefix for links when served under a sub-path
 security = HTTPBasic()
 IST = ZoneInfo("Asia/Kolkata")
 
 
-@app.on_event("startup")
 def _startup():
     db.init()
     if settings.env("DISABLE_SCHEDULER") != "true":
@@ -32,8 +33,12 @@ async def verify_twilio(request: Request):
         return
     from twilio.request_validator import RequestValidator
     form = dict(await request.form())
+    # Twilio signs the public URL it called (e.g. https://shreedash.com/villa-agent/voice/turn?...),
+    # which differs from request.url when we sit behind a proxy.
+    path = request.url.path[len(B):] if B and request.url.path.startswith(B) else request.url.path
+    public_url = settings.PUBLIC_BASE_URL + path + (f"?{request.url.query}" if request.url.query else "")
     if not RequestValidator(settings.env("TWILIO_AUTH_TOKEN")).validate(
-            str(request.url), form, request.headers.get("X-Twilio-Signature", "")):
+            public_url, form, request.headers.get("X-Twilio-Signature", "")):
         raise HTTPException(403, "bad Twilio signature")
 
 
@@ -42,7 +47,7 @@ async def verify_twilio(request: Request):
 def enquiry_page():
     p = settings.load_project()
     html = (settings.ROOT / "static" / "enquiry_form.html").read_text()
-    return html.replace("{{PROJECT}}", p["project_name"]).replace("{{BUILDER}}", p["builder_name"]).replace("{{LOCATION}}", p["location"])
+    return html.replace("{{PROJECT}}", p["project_name"]).replace("{{BUILDER}}", p["builder_name"]).replace("{{LOCATION}}", p["location"]).replace("{{BASE}}", B)
 
 
 @app.post("/leads/website")
@@ -260,17 +265,17 @@ def dashboard(status: str | None = None):
     counts = {s: 0 for s in db.STATUSES}
     for l in db.list_leads():
         counts[l["status"]] = counts.get(l["status"], 0) + 1
-    pills = " ".join(f'<a class="pill" href="/?status={s}">{s.replace("_", " ")} <b>{n}</b></a>' for s, n in counts.items())
+    pills = " ".join(f'<a class="pill" href="{B}/?status={s}">{s.replace("_", " ")} <b>{n}</b></a>' for s, n in counts.items())
     rows = "".join(
-        f"<tr><td><a href='/lead/{l['id']}'>{l['name'] or '-'}</a></td><td>{l['phone']}</td><td>{l['source']}</td>"
+        f"<tr><td><a href='{B}/lead/{l['id']}'>{l['name'] or '-'}</a></td><td>{l['phone']}</td><td>{l['source']}</td>"
         f"<td>{l['status']}</td><td>{l['site_visit_at'] or ''}</td><td>{l['attempts']}</td><td>{l['next_followup_at'] or ''}</td></tr>"
         for l in leads)
     return f"""<html><head><title>Villa leads</title><style>
     body{{font-family:system-ui;margin:24px}} table{{border-collapse:collapse;width:100%}}
     td,th{{border-bottom:1px solid #ddd;padding:6px;text-align:left}} .pill{{display:inline-block;padding:4px 10px;
     margin:2px;border-radius:12px;background:#eef;text-decoration:none;color:#223}}</style></head><body>
-    <h1>Lead pipeline</h1><p><a class="pill" href="/">all</a> {pills}</p>
-    <form action="/leads/portal-csv" method="post" enctype="multipart/form-data">Import portal leads CSV:
+    <h1>Lead pipeline</h1><p><a class="pill" href="{B}/">all</a> {pills}</p>
+    <form action="{B}/leads/portal-csv" method="post" enctype="multipart/form-data">Import portal leads CSV:
     <select name="portal"><option>99acres</option><option>magicbricks</option><option>housing.com</option></select>
     <input type="file" name="file" accept=".csv"><button>Import</button></form>
     <table><tr><th>Name</th><th>Phone</th><th>Source</th><th>Status</th><th>Site visit</th><th>Attempts</th><th>Next follow-up (UTC)</th></tr>{rows}</table>
@@ -284,11 +289,11 @@ def lead_page(lead_id: int):
         raise HTTPException(404)
     log = "".join(f"<li><small>{i['created_at']} {i['channel']} {i['direction']}</small> {i['content']}</li>" for i in db.interactions(lead_id))
     opts = "".join(f"<option {'selected' if s == l['status'] else ''}>{s}</option>" for s in db.STATUSES)
-    return f"""<html><body style="font-family:system-ui;margin:24px"><a href="/">&larr; back</a>
+    return f"""<html><body style="font-family:system-ui;margin:24px"><a href="{B}/">&larr; back</a>
     <h2>{l['name']} &middot; {l['phone']}</h2><p>Source: {l['source']} &middot; Budget: {l['budget']} &middot; Wants: {l['preferred_config']}
     &middot; Language: {l['language']}</p><p><b>Consent:</b> {l['consent_text']} ({l['consent_at']})</p>
-    <form method="post" action="/lead/{lead_id}/status"><select name="status">{opts}</select><button>Update</button></form>
-    <form method="post" action="/lead/{lead_id}/call"><button>Call now with AI agent</button></form>
+    <form method="post" action="{B}/lead/{lead_id}/status"><select name="status">{opts}</select><button>Update</button></form>
+    <form method="post" action="{B}/lead/{lead_id}/call"><button>Call now with AI agent</button></form>
     <pre>{l['notes']}</pre><h3>History</h3><ul>{log}</ul></body></html>"""
 
 
@@ -300,7 +305,7 @@ def set_status(lead_id: int, status: str = Form(...)):
         db.add_optout(db.get_lead(lead_id)["phone"], "marked by sales team")
     else:
         db.update_lead(lead_id, status=status)
-    return RedirectResponse(f"/lead/{lead_id}", 303)
+    return RedirectResponse(f"{B}/lead/{lead_id}", 303)
 
 
 @app.post("/lead/{lead_id}/call", dependencies=[Depends(admin)])
@@ -312,4 +317,19 @@ def call_now(lead_id: int):
     sid = telephony.place_call(lead)
     db.log(lead_id, "call", "out", f"manual call placed {sid}")
     db.update_lead(lead_id, attempts=lead["attempts"] + 1, last_contact_at=db.now())
-    return RedirectResponse(f"/lead/{lead_id}", 303)
+    return RedirectResponse(f"{B}/lead/{lead_id}", 303)
+
+
+# ---------- Entry point (uvicorn app.main:server) ----------
+@asynccontextmanager
+async def _lifespan(_):
+    _startup()
+    yield
+
+
+server = FastAPI(title="Villa Lead Agent", lifespan=_lifespan)
+if B:
+    @server.get("/")
+    def _root_redirect():
+        return RedirectResponse(f"{B}/")
+server.mount(B or "/", app)
