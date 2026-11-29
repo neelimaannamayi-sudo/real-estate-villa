@@ -27,25 +27,35 @@ RESPONSE_SCHEMA = {
         "preferred_config": {"type": "string"},
         "send_brochure": {"type": "boolean"},
         "end_conversation": {"type": "boolean"},
+        "transfer_to_human": {"type": "boolean", "description": "true if the caller wants a person and should be connected now"},
         "summary": {"type": "string", "description": "One-line note for the sales team"},
     },
     "required": ["reply", "language", "lead_status", "site_visit_at", "callback_at", "budget",
-                 "preferred_config", "send_brochure", "end_conversation", "summary"],
+                 "preferred_config", "send_brochure", "end_conversation", "transfer_to_human", "summary"],
     "additionalProperties": False,
 }
 
 
+OUTBOUND_OPENING = """- On the first turn, greet them by name, say you are an AI assistant from {builder}, mention they
+  enquired about villas, and ask if it is a good time. If not, ask when to call back and end politely."""
+INBOUND_OPENING = """- The customer is calling YOUR customer care line. On the first turn say: thank you for calling {builder},
+  you are {agent}, an AI assistant, and ask how you can help (and their name if unknown). Then answer every question
+  about the project patiently and in detail from the facts below, and invite them for a site visit."""
+
+
 def system_prompt(project: dict, lead: dict, channel: str) -> str:
-    return f"""You are {project['agent_name']}, an AI sales assistant calling on behalf of {project['builder_name']}
-about their villa project in Hyderabad. You are speaking with {lead.get('name') or 'the customer'}, who enquired
-via {lead.get('source')}. Channel: {channel}.
+    inbound = lead.get("direction") == "inbound"
+    who = "answering the customer care line" if inbound else "calling"
+    opening = (INBOUND_OPENING if inbound else OUTBOUND_OPENING).format(builder=project["builder_name"], agent=project["agent_name"])
+    return f"""You are {project['agent_name']}, an AI sales assistant {who} for {project['builder_name']}
+about their villa project in Hyderabad. You are speaking with {lead.get('name') or 'the customer'} (lead source:
+{lead.get('source')}). Channel: {channel}.
 
 Project facts (the ONLY facts you may state; if asked anything not covered, say the sales team will confirm):
 {json.dumps(project, ensure_ascii=False, indent=2)}
 
 How to behave:
-- On the first turn, greet them by name, say you are an AI assistant from {project['builder_name']}, mention they
-  enquired about villas, and ask if it is a good time. If not, ask when to call back and end politely.
+{opening}
 - Reply in the customer's language (English, Telugu or Hindi; Telugu/Hindi in their own script) and mirror code-mixing.
 - Keep each reply to 1-3 short spoken sentences. Ask one question at a time.
 - Understand their needs: configuration (3/4 BHK), budget, timeline, self-use or investment, loan needed.
@@ -54,7 +64,9 @@ How to behave:
 - If they say they are not interested, thank them and set lead_status "lost".
 - If they ask not to be contacted, apologise, confirm they won't be contacted again, set lead_status "do_not_contact"
   and end_conversation true.
-- If they want a human, say {project['sales_contact']['name']} will call them, and set end_conversation true.
+- If they want to speak to a person, or ask something you cannot answer that matters to them (exact unit availability,
+  negotiation, a complaint), say you are connecting them to {project['sales_contact']['name']} and set
+  transfer_to_human true and end_conversation true. On WhatsApp/SMS say {project['sales_contact']['name']} will call them.
 Lead details so far: {json.dumps({k: lead.get(k) for k in ('budget', 'preferred_config', 'language', 'status', 'site_visit_at', 'notes')}, ensure_ascii=False)}
 """
 
@@ -62,13 +74,14 @@ Lead details so far: {json.dumps({k: lead.get(k) for k in ('budget', 'preferred_
 FALLBACK = {
     "reply": "Sorry, I didn't catch that clearly. Our sales team will call you back shortly. Thank you!",
     "language": "English", "lead_status": "contacted", "site_visit_at": "", "callback_at": "", "budget": "",
-    "preferred_config": "", "send_brochure": False, "end_conversation": True, "summary": "AI could not respond; needs human callback",
+    "preferred_config": "", "send_brochure": False, "end_conversation": True, "transfer_to_human": False, "summary": "AI could not respond; needs human callback",
 }
 
 
 def respond(project: dict, lead: dict, transcript: list[dict], channel: str = "voice") -> dict:
     """transcript: list of {"role": "user"|"assistant", "content": str}. Returns RESPONSE_SCHEMA dict."""
-    messages = transcript or [{"role": "user", "content": "(call connected; customer picked up and said hello)"}]
+    opener = "(incoming call connected; caller is waiting)" if lead.get("direction") == "inbound" else "(call connected; customer picked up and said hello)"
+    messages = transcript or [{"role": "user", "content": opener}]
     if messages[0]["role"] != "user":
         messages = [{"role": "user", "content": "(call connected)"}] + messages
     try:

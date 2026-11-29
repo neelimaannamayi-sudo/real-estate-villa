@@ -46,7 +46,8 @@ def run_one(lead, project: dict) -> str:
     ok, why = compliance.can_contact(lead)
     if not ok:
         if why == "outside calling hours":
-            return why  # stays due; picked up in the next window
+            db.update_lead(lead["id"], next_followup_at=compliance.next_call_window_start().isoformat(timespec="seconds"))
+            return why  # queued for the next calling window
         if why in ("opted out", "no recorded consent", "number on DND without explicit consent"):
             db.update_lead(lead["id"], next_followup_at=None, status="do_not_contact" if why != "no recorded consent" else lead["status"])
         return why
@@ -62,6 +63,16 @@ def run_one(lead, project: dict) -> str:
                    status="contacted" if lead["status"] == "new" else lead["status"])
     schedule_next(lead["id"])
     return channel
+
+
+def contact_now(lead_id: int) -> str:
+    """Called right after a new enquiry: ring them within seconds, or queue for the next calling window."""
+    lead = db.get_lead(lead_id)
+    if lead is None or lead["attempts"] > 0:
+        return "already contacted"
+    result = run_one(lead, settings.load_project())
+    print(f"[instant] lead {lead_id}: {result}")
+    return result
 
 
 def tick() -> None:

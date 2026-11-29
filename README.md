@@ -3,9 +3,11 @@
 An AI sales assistant for your villa project. It:
 
 1. **Collects leads** from people who asked to hear from you: Facebook/Instagram lead ads, Google Ads lead forms, your 99acres / MagicBricks / Housing.com listing enquiries, a website enquiry form, and anyone who WhatsApps or calls you first. Each lead is saved with the consent they gave.
-2. **Calls each lead** with an AI voice agent (Claude + Twilio). It speaks English, Telugu or Hindi, pitches your project from `config/project.yaml`, answers questions, and **books site visits**.
-3. **Follows up**: call after 4h, call next day, WhatsApp brochure, call, WhatsApp, call, then a monthly update for interested leads. Site-visit reminders go out automatically.
-4. **Tracks the pipeline** in a simple CRM dashboard: new, contacted, interested, visit booked, visited, negotiation, won, lost, do not contact.
+2. **Calls new enquiries instantly.** When someone submits your website, Meta or Google form, the agent rings them within seconds. Enquiries after 8 PM are called at 10 AM the next morning.
+3. **Answers your customer care number 24x7.** The AI picks up, explains the project, answers questions, books site visits, and transfers the caller to your sales manager when they ask for a person.
+4. **Follows up with each lead** using an AI voice agent (Claude + Twilio). It speaks English, Telugu or Hindi, pitches your project from `config/project.yaml`, answers questions, and **books site visits**.
+5. **Keeps following up**: call after 4h, call next day, WhatsApp brochure, call, WhatsApp, call, then a monthly update for interested leads. Site-visit reminders go out automatically.
+6. **Tracks the pipeline** in a simple CRM dashboard: new, contacted, interested, visit booked, visited, negotiation, won, lost, do not contact.
 
 ## Why it doesn't scrape "people searching the web"
 
@@ -45,11 +47,33 @@ Built-in guardrails:
    | Google Ads lead form | Lead form > Webhook integration (key = `WEBHOOK_SHARED_SECRET`) | `/leads/google` |
    | 99acres / MagicBricks / Housing.com | Export leads CSV from your listing dashboard, upload on the CRM page | `/leads/portal-csv` |
    | WhatsApp/SMS replies | Twilio number > Messaging webhook | `/messages/inbound` |
-6. **Open the CRM** at `PUBLIC_BASE_URL/` (any username, password = `ADMIN_PASSWORD`). Click a lead, then "Call now with AI agent" to test.
-7. Keep `DRY_RUN=true` until you've tested with your own number, then set it to `false`.
+6. **Point your customer care number at the agent** (see the next section).
+7. **Open the CRM** at `PUBLIC_BASE_URL/` (any username, password = `ADMIN_PASSWORD`). Click a lead, then "Call now with AI agent" to test.
+8. Keep `DRY_RUN=true` until you've tested with your own number, then set it to `false`.
+
+## Customer care number setup
+
+The agent answers calls on its Twilio number at `PUBLIC_BASE_URL/voice/inbound`.
+
+**Step 1: set up the Twilio number.** In Twilio Console, go to Phone Numbers > your Indian number > Voice Configuration. Under "A call comes in", choose Webhook, enter `https://<your app>/voice/inbound`, and select HTTP POST. Save. Calls to this number are now answered by the AI.
+
+**Step 2: connect your existing customer care number** (pick one):
+- **Advertise the Twilio number** as your customer care number. This is the simplest option, and caller ID always works.
+- **Forward your existing mobile number** to the Twilio number. Dial these from the phone that holds the number:
+  - All calls: `**21*<Twilio number>#`
+  - Only when you don't answer within about 20 s: `**61*<Twilio number>#`. Your staff get the first chance and the AI catches missed calls.
+  - Only when busy: `**67*<Twilio number>#`
+  - To cancel: `##21#`, `##61#` or `##67#`
+- **Landline, toll-free or IVR number** (Airtel, Jio, Tata, Knowlarity, Exotel and so on): ask your provider to forward calls, or the "sales" IVR option, to the Twilio number.
+
+Check that forwarding passes the caller's own number. With some carriers it shows your number instead, and then the CRM can't recognise returning customers. Test with a call from a friend's phone.
+
+**Transfer to a person:** if a caller asks for a person, or wants to negotiate or check exact unit availability, the agent connects them to `sales_contact.phone` in `config/project.yaml`. If nobody answers within 25 seconds, it promises a callback, and the lead appears in the CRM.
+
+If you'd rather use an **Exotel** or **Plivo** number, `app/telephony.py` and the voice routes need adapting to their call-flow format.
 
 ## Running costs (rough)
-- Twilio India outbound calls: about ₹1 to ₹3 per minute. WhatsApp templates: about ₹0.8 per message.
+- Twilio India calls (outbound or inbound): about ₹1 to ₹3 per minute. WhatsApp templates: about ₹0.8 per message.
 - Claude: a 5-minute call is a few rupees with the default model. To make it cheaper or faster, set `CLAUDE_MODEL=claude-sonnet-5-5` or `claude-haiku-5-5` in `.env`.
 
 ## Project layout

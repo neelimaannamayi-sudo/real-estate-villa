@@ -6,7 +6,7 @@ India rules this enforces (not legal advice; confirm with your counsel):
     use DLT-registered headers/templates, call only 09:00-21:00.
   * Every contact must identify the business and offer an easy opt-out.
 """
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -21,6 +21,17 @@ OPT_OUT_WORDS = {"stop", "unsubscribe", "dnd", "don't call", "dont call", "do no
 def within_call_window(when: datetime | None = None) -> bool:
     t = (when or datetime.now(IST)).astimezone(IST)
     return settings.CALL_WINDOW_START <= t.hour < settings.CALL_WINDOW_END
+
+
+def next_call_window_start(when: datetime | None = None) -> datetime:
+    """Next moment calls are allowed (now if inside the window). Returned in UTC."""
+    t = (when or datetime.now(IST)).astimezone(IST)
+    if within_call_window(t):
+        return t.astimezone(timezone.utc)
+    start = t.replace(hour=settings.CALL_WINDOW_START, minute=0, second=0, microsecond=0)
+    if t.hour >= settings.CALL_WINDOW_END:
+        start += timedelta(days=1)
+    return start.astimezone(timezone.utc)
 
 
 def is_on_dnd(phone: str) -> bool:

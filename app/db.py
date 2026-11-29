@@ -1,7 +1,7 @@
 """Tiny SQLite CRM: leads, interactions, opt-outs."""
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from . import settings
 
@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS interactions (
 );
 CREATE TABLE IF NOT EXISTS optouts (phone TEXT PRIMARY KEY, reason TEXT, created_at TEXT);
 CREATE TABLE IF NOT EXISTS call_sessions (
-  call_sid TEXT PRIMARY KEY, lead_id INTEGER, transcript TEXT DEFAULT '[]', created_at TEXT
+  call_sid TEXT PRIMARY KEY, lead_id INTEGER, transcript TEXT DEFAULT '[]', direction TEXT DEFAULT 'outbound', created_at TEXT
 );
 """
 
@@ -72,6 +72,8 @@ def upsert_lead(*, name, phone, source, consent_text, consent_source, email="", 
                 preferred_config="", language="English", notes="") -> int:
     phone = normalize_phone(phone)
     ts = now()
+    # Instant callback happens in followup.contact_now; the scheduler is a backup 5 minutes later.
+    backup_ts = (datetime.now(timezone.utc) + timedelta(minutes=5)).isoformat(timespec="seconds")
     with conn() as c:
         row = c.execute("SELECT id FROM leads WHERE phone=?", (phone,)).fetchone()
         if row:
@@ -83,7 +85,7 @@ def upsert_lead(*, name, phone, source, consent_text, consent_source, email="", 
                consent_text, consent_at, consent_source, notes, next_followup_at, created_at, updated_at)
                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (name, phone, email, source, budget, preferred_config, language, consent_text, ts,
-             consent_source, notes, ts, ts, ts))
+             consent_source, notes, backup_ts, ts, ts))
         return cur.lastrowid
 
 

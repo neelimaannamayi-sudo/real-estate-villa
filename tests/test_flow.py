@@ -72,3 +72,45 @@ def test_portal_csv_and_dashboard():
     assert r.json() == {"imported": 1}
     assert "Deepa" in client.get("/", auth=("a", "pw")).text
     assert client.get("/").status_code == 401
+
+
+def test_enquiry_form_triggers_instant_call():
+    r = client.post("/leads/website", data={"name": "Instant", "phone": "9222222222", "consent": "on"})
+    lead = db.get_lead(r.json()["lead_id"])
+    assert lead["attempts"] == 1 and lead["status"] == "contacted"
+    assert any("call placed" in i["content"] for i in db.interactions(lead["id"]))
+
+
+def test_after_hours_enquiry_is_queued_for_next_window(monkeypatch):
+    from datetime import datetime
+    from app import compliance, settings
+    monkeypatch.setattr(settings, "CALL_WINDOW_START", 10)
+    monkeypatch.setattr(settings, "CALL_WINDOW_END", 20)
+    late = datetime(2026, 12, 1, 22, 30, tzinfo=compliance.IST)
+    monkeypatch.setattr(compliance, "within_call_window", lambda when=None: False)
+    assert compliance.next_call_window_start(late).isoformat() == "2026-12-02T04:30:00+00:00"  # 10:00 IST next day
+    r = client.post("/leads/website", data={"name": "Late", "phone": "9333333333", "consent": "on"})
+    lead = db.get_lead(r.json()["lead_id"])
+    assert lead["attempts"] == 0 and lead["next_followup_at"]
+
+
+def test_inbound_customer_care_call_and_transfer(monkeypatch):
+    seen = {}
+
+    def inbound_respond(project, lead, transcript, channel="voice"):
+        seen["direction"] = lead.get("direction")
+        if transcript and "manager" in transcript[-1]["content"]:
+            return {**agent.FALLBACK, "reply": "Connecting you to our sales manager.", "transfer_to_human": True,
+                    "end_conversation": True, "lead_status": "interested", "summary": "wants manager"}
+        return {**agent.FALLBACK, "reply": "Thank you for calling! How can I help?", "end_conversation": False}
+
+    monkeypatch.setattr(agent, "respond", inbound_respond)
+    monkeypatch.setattr(main.settings, "load_project",
+                        lambda: {"sales_contact": {"name": "Ravi", "phone": "+919999999999"}, "project_name": "P",
+                                 "builder_name": "B", "location": "L", "brochure_url": "u", "site_visit": {"address": "a"}})
+    r = client.post("/voice/inbound", data={"CallSid": "CI1", "From": "+919444444444"})
+    assert "Thank you for calling" in r.text and "<Gather" in r.text and seen["direction"] == "inbound"
+    lead = [l for l in db.list_leads() if l["phone"] == "+919444444444"][0]
+    assert lead["source"] == "inbound_call"
+    r = client.post(f"/voice/turn?lead_id={lead['id']}", data={"CallSid": "CI1", "SpeechResult": "let me talk to the manager"})
+    assert "<Dial" in r.text and "+919999999999" in r.text and seen["direction"] == "inbound"

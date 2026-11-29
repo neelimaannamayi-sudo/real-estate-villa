@@ -4,7 +4,7 @@ from xml.sax.saxutils import escape
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
@@ -46,12 +46,13 @@ def enquiry_page():
 
 
 @app.post("/leads/website")
-async def website_lead(request: Request):
+async def website_lead(request: Request, bg: BackgroundTasks):
     form = dict(await request.form())
     try:
         lead_id = intake.from_website_form(form, settings.load_project())
     except (ValueError, KeyError) as e:
         raise HTTPException(400, str(e))
+    bg.add_task(followup.contact_now, lead_id)
     return HTMLResponse("<h2>Thank you! Our team will contact you shortly.</h2>") if "text/html" in request.headers.get("accept", "") else {"lead_id": lead_id}
 
 
@@ -64,22 +65,26 @@ def meta_verify(request: Request):
 
 
 @app.post("/leads/meta")
-async def meta_lead(request: Request):
+async def meta_lead(request: Request, bg: BackgroundTasks):
     body = await request.json()
     ids = []
     for entry in body.get("entry", []):
         for ch in entry.get("changes", []):
             if ch.get("field") == "leadgen":
                 ids.append(intake.from_meta_leadgen(ch["value"]["leadgen_id"]))
+    for lead_id in ids:
+        bg.add_task(followup.contact_now, lead_id)
     return {"lead_ids": ids}
 
 
 @app.post("/leads/google")
-async def google_lead(request: Request):
+async def google_lead(request: Request, bg: BackgroundTasks):
     try:
-        return {"lead_id": intake.from_google_lead_form(await request.json())}
+        lead_id = intake.from_google_lead_form(await request.json())
     except PermissionError:
         raise HTTPException(403)
+    bg.add_task(followup.contact_now, lead_id)
+    return {"lead_id": lead_id}
 
 
 @app.post("/leads/portal-csv", dependencies=[Depends(admin)])
@@ -89,13 +94,21 @@ async def portal_csv(portal: str = Form(...), file: UploadFile = File(...)):
 
 
 # ---------- Voice agent (Twilio webhooks) ----------
-def _transcript(call_sid: str, lead_id: int) -> list:
+def _transcript(call_sid: str, lead_id: int, direction: str = "outbound") -> tuple[list, str]:
     with db.conn() as c:
-        row = c.execute("SELECT transcript FROM call_sessions WHERE call_sid=?", (call_sid,)).fetchone()
+        row = c.execute("SELECT transcript, direction FROM call_sessions WHERE call_sid=?", (call_sid,)).fetchone()
         if not row:
-            c.execute("INSERT INTO call_sessions (call_sid, lead_id, created_at) VALUES (?,?,?)", (call_sid, lead_id, db.now()))
-            return []
-        return json.loads(row["transcript"])
+            c.execute("INSERT INTO call_sessions (call_sid, lead_id, direction, created_at) VALUES (?,?,?,?)",
+                      (call_sid, lead_id, direction, db.now()))
+            return [], direction
+        return json.loads(row["transcript"]), row["direction"]
+
+
+def _twiml_for(out: dict, lead_id: int, end: bool) -> str:
+    transfer = settings.load_project()["sales_contact"]["phone"] if out.get("transfer_to_human") else ""
+    if transfer.startswith("<"):  # placeholder not filled in yet
+        transfer = ""
+    return telephony.twiml_say_and_listen(out["reply"], out["language"], lead_id, end, transfer_to=transfer)
 
 
 def _save_transcript(call_sid: str, t: list):
@@ -144,14 +157,38 @@ async def voice_answer(request: Request, lead_id: int):
     if form.get("AnsweredBy", "human").startswith("machine"):
         return Response('<?xml version="1.0"?><Response><Hangup/></Response>', media_type="application/xml")
     call_sid = form.get("CallSid", f"local-{lead_id}")
-    t = _transcript(call_sid, lead_id)
+    t, _ = _transcript(call_sid, lead_id)
     out = agent.respond(settings.load_project(), dict(lead), t)
     t.append({"role": "user", "content": "(call connected; customer said hello)"})
     t.append({"role": "assistant", "content": out["reply"]})
     _save_transcript(call_sid, t)
     db.log(lead_id, "call", "out", f"AI: {out['reply']}")
-    return Response(telephony.twiml_say_and_listen(out["reply"], out["language"], lead_id, out["end_conversation"]),
-                    media_type="application/xml")
+    return Response(_twiml_for(out, lead_id, out["end_conversation"]), media_type="application/xml")
+
+
+@app.post("/voice/inbound", dependencies=[Depends(verify_twilio)])
+async def voice_inbound(request: Request):
+    """Customer care line: set this as the Voice webhook of your Twilio/Exotel number. Answers 24x7."""
+    form = dict(await request.form())
+    phone = db.normalize_phone(form.get("From", ""))
+    with db.conn() as c:
+        lead = c.execute("SELECT * FROM leads WHERE phone=?", (phone,)).fetchone()
+    if lead is None:  # a caller who rings us has asked to talk; record that as consent to call back about this enquiry
+        lead_id = db.upsert_lead(name=form.get("CallerName", ""), phone=phone, source="inbound_call",
+                                 consent_text="Customer called our customer care number", consent_source="inbound_call")
+        db.update_lead(lead_id, status="contacted")
+        lead = db.get_lead(lead_id)
+    lead_id = lead["id"]
+    call_sid = form.get("CallSid", f"inbound-{lead_id}")
+    t, _ = _transcript(call_sid, lead_id, "inbound")
+    out = agent.respond(settings.load_project(), {**dict(lead), "direction": "inbound"}, t)
+    t.append({"role": "user", "content": "(incoming call connected; caller is waiting)"})
+    t.append({"role": "assistant", "content": out["reply"]})
+    _save_transcript(call_sid, t)
+    db.log(lead_id, "call", "in", "incoming call answered by AI")
+    db.log(lead_id, "call", "out", f"AI: {out['reply']}")
+    db.update_lead(lead_id, last_contact_at=db.now())
+    return Response(_twiml_for(out, lead_id, out["end_conversation"]), media_type="application/xml")
 
 
 @app.post("/voice/turn", dependencies=[Depends(verify_twilio)])
@@ -160,21 +197,23 @@ async def voice_turn(request: Request, lead_id: int, silence: int = 0):
     call_sid = form.get("CallSid", f"local-{lead_id}")
     said = form.get("SpeechResult", "") or ("(customer silent)" if silence else "(unclear)")
     lead = db.get_lead(lead_id)
-    t = _transcript(call_sid, lead_id)
+    t, direction = _transcript(call_sid, lead_id)
     db.log(lead_id, "call", "in", f"Customer: {said}")
     t.append({"role": "user", "content": said})
     if compliance.is_opt_out_text(said):
         out = {**agent.FALLBACK, "reply": "Sorry for the trouble. We will not contact you again. Thank you.",
                "lead_status": "do_not_contact", "summary": "Opted out on call", "language": lead["language"] or "English"}
     else:
-        out = agent.respond(settings.load_project(), dict(lead), t)
+        out = agent.respond(settings.load_project(), {**dict(lead), "direction": direction}, t)
     t.append({"role": "assistant", "content": out["reply"]})
     _save_transcript(call_sid, t)
     db.log(lead_id, "call", "out", f"AI: {out['reply']}")
-    end = out["end_conversation"] or len(t) > 40
+    end = out["end_conversation"] or len(t) > 60
     if end:
-        apply_outcome(lead_id, out, "call")
-    return Response(telephony.twiml_say_and_listen(out["reply"], out["language"], lead_id, end), media_type="application/xml")
+        if out.get("transfer_to_human"):
+            db.log(lead_id, "call", "out", "transferred to sales team")
+        apply_outcome(lead_id, out, f"{direction} call")
+    return Response(_twiml_for(out, lead_id, end), media_type="application/xml")
 
 
 @app.post("/voice/status", dependencies=[Depends(verify_twilio)])
