@@ -1,0 +1,37 @@
+# ==== YOUR VILLA PROJECT DETAILS ====
+# Replace every <PLACEHOLDER>. The AI agent ONLY states facts written here,
+# so keep it accurate. Anything not here, it will say "our team will confirm".
+builder_name: "<YOUR COMPANY NAME>"
+agent_name: "Priya"            # name the AI introduces itself as (it always says it is an AI assistant)
+project_name: "<PROJECT NAME>"
+rera_number: "<TS RERA NO. e.g. P024000XXXXX>"
+location: "<e.g. Kollur, near ORR Exit 3, Hyderabad>"
+nearby:
+  - "<e.g. 10 min to Financial District>"
+  - "<e.g. 15 min to Gachibowli>"
+villa_types:
+  - type: "3 BHK villa"
+    plot_sq_yds: "<e.g. 200>"
+    built_up_sft: "<e.g. 2,800>"
+    price_from: "<e.g. ₹2.4 Cr onwards>"
+  - type: "4 BHK villa"
+    plot_sq_yds: "<e.g. 267>"
+    built_up_sft: "<e.g. 3,600>"
+    price_from: "<e.g. ₹3.2 Cr onwards>"
+total_units: "<e.g. 150 villas on 30 acres>"
+possession: "<e.g. December 2027>"
+amenities:
+  - "<e.g. 30,000 sft clubhouse>"
+  - "<e.g. swimming pool>"
+  - "<e.g. 24x7 gated security>"
+approvals: "<e.g. HMDA approved, bank loans from SBI/HDFC/ICICI>"
+offers: "<e.g. Pre-launch price valid till 31 Dec, or leave empty>"
+site_visit:
+  address: "<site office address>"
+  timings: "10 AM to 6 PM, all days"
+  pickup_available: true
+sales_contact:
+  name: "<Sales manager name>"
+  phone: "<+91 ...>"
+brochure_url: "<https://... brochure PDF link>"
+languages: ["English", "Telugu", "Hindi"]

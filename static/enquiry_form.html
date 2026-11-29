@@ -1,0 +1,16 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{PROJECT}} – Enquire</title>
+<style>body{font-family:system-ui;max-width:460px;margin:32px auto;padding:0 16px}input,select,button{width:100%;padding:10px;margin:6px 0;box-sizing:border-box}
+label.c{display:flex;gap:8px;font-size:13px}label.c input{width:auto}</style></head><body>
+<h2>{{PROJECT}}</h2><p>Premium villas at {{LOCATION}}</p>
+<form method="post" action="/leads/website">
+  <input name="name" placeholder="Full name" required>
+  <input name="phone" placeholder="Mobile number" pattern="[0-9+ ]{10,14}" required>
+  <input name="email" type="email" placeholder="Email (optional)">
+  <select name="config"><option value="">Villa type</option><option>3 BHK villa</option><option>4 BHK villa</option></select>
+  <select name="budget"><option value="">Budget</option><option>Under ₹2.5 Cr</option><option>₹2.5–3.5 Cr</option><option>Above ₹3.5 Cr</option></select>
+  <select name="language"><option>English</option><option>Telugu</option><option>Hindi</option></select>
+  <label class="c"><input type="checkbox" name="consent" required>
+    I agree to be contacted by {{BUILDER}} by call (including an AI assistant), SMS and WhatsApp about {{PROJECT}}, even if my number is on DND. I can opt out anytime by replying STOP.</label>
+  <button>Get price & brochure</button>
+</form></body></html>
