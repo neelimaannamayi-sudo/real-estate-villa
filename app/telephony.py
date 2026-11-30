@@ -16,6 +16,9 @@ def _twilio():
 
 
 def place_call(lead) -> str:
+    from . import elevenlabs
+    if elevenlabs.enabled_for(lead):
+        return elevenlabs.place_call(lead)
     url = f"{settings.PUBLIC_BASE_URL}/voice/answer?lead_id={lead['id']}"
     if settings.DRY_RUN:
         print(f"[DRY_RUN] would call {lead['phone']} -> {url}")

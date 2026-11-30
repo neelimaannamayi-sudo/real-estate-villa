@@ -52,6 +52,10 @@ Built-in guardrails:
 8. **Open the CRM** at `PUBLIC_BASE_URL/` (any username, password = `ADMIN_PASSWORD`). Click a lead, then "Call now with AI agent" to test.
 9. Keep `DRY_RUN=true` until you've tested with your own number, then set it to `false`.
 
+## Using an ElevenLabs agent instead
+
+You can let your own ElevenLabs agent handle the calls and keep everything else in this app. Set `VOICE_PROVIDER=elevenlabs` and follow [docs/ELEVENLABS.md](docs/ELEVENLABS.md).
+
 ## Customer care number setup
 
 The agent answers calls on its Twilio number at `PUBLIC_BASE_URL/voice/inbound`.

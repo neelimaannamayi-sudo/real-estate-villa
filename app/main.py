@@ -9,7 +9,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, HTTPException
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 
-from . import agent, compliance, db, followup, intake, settings, telephony
+from . import agent, compliance, db, elevenlabs, followup, intake, settings, telephony
 
 app = FastAPI(title="Villa Lead Agent")
 B = settings.BASE_PATH  # prefix for links when served under a sub-path
@@ -226,6 +226,40 @@ async def voice_status(request: Request, lead_id: int):
     form = dict(await request.form())
     db.log(lead_id, "call", "status", f"{form.get('CallStatus')} {form.get('CallDuration', '')}s")
     return {"ok": True}
+
+
+# ---------- ElevenLabs agent webhooks ----------
+@app.post("/elevenlabs/initiation")
+async def elevenlabs_initiation(request: Request):
+    """Agent > Security > 'Fetch conversation initiation data for inbound Twilio calls' points here.
+    Add a secret header X-Webhook-Secret = ELEVENLABS_INITIATION_SECRET in ElevenLabs."""
+    want = settings.env("ELEVENLABS_INITIATION_SECRET")
+    if not want or not secrets.compare_digest(request.headers.get("x-webhook-secret", ""), want):
+        raise HTTPException(401)
+    body = await request.json()
+    return elevenlabs.initiation_data(body.get("caller_id", ""))
+
+
+@app.post("/elevenlabs/post-call")
+async def elevenlabs_post_call(request: Request):
+    """Workspace webhook (post-call transcription) points here."""
+    raw = await request.body()
+    if not elevenlabs.verify_signature(raw, request.headers.get("elevenlabs-signature", "")):
+        raise HTTPException(401)
+    payload = json.loads(raw)
+    if payload.get("type") != "post_call_transcription":
+        return {"ignored": payload.get("type")}
+    lead_id, out, transcript = elevenlabs.outcome_from_post_call(payload)
+    if lead_id is None or db.get_lead(lead_id) is None:
+        return {"ignored": "unknown lead"}
+    for turn in transcript:
+        who = "AI" if turn.get("role") == "agent" else "Customer"
+        db.log(lead_id, "call", "out" if who == "AI" else "in", f"{who}: {turn['message']}")
+    lead = db.get_lead(lead_id)
+    if lead["status"] in ("visited", "negotiation", "won") and out["lead_status"] in ("contacted", "interested"):
+        out["lead_status"] = lead["status"]  # a routine call never moves a lead backwards
+    apply_outcome(lead_id, out, "ElevenLabs call")
+    return {"ok": True, "lead_id": lead_id}
 
 
 # ---------- WhatsApp / SMS inbound ----------
